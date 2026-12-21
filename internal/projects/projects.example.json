@@ -1,0 +1,104 @@
+[
+  {
+    "name": "my-app",
+    "dir": "/home/you/projects/my-app",
+    "actions": {
+      "up": [
+        "docker",
+        "compose",
+        "up",
+        "-d"
+      ],
+      "stop": [
+        "docker",
+        "compose",
+        "stop"
+      ],
+      "restart": [
+        "docker",
+        "compose",
+        "restart"
+      ],
+      "down": [
+        "docker",
+        "compose",
+        "down"
+      ]
+    }
+  },
+  {
+    "name": "make-app",
+    "dir": "/home/you/projects/make-app",
+    "actions": {
+      "up": [
+        "make",
+        "up"
+      ],
+      "stop": [
+        "make",
+        "down"
+      ],
+      "restart": [
+        "make",
+        "restart"
+      ],
+      "down": [
+        "make",
+        "down"
+      ]
+    },
+    "extra": {
+      "Workers up": [
+        "make",
+        "workers-up"
+      ],
+      "Workers down": [
+        "make",
+        "workers-down"
+      ]
+    }
+  },
+  {
+    "name": "custom-file-app",
+    "dir": "/home/you/projects/custom-file-app",
+    "actions": {
+      "up": [
+        "docker",
+        "compose",
+        "-p",
+        "custom-file-app",
+        "-f",
+        "infra-compose.yml",
+        "up",
+        "-d"
+      ],
+      "stop": [
+        "docker",
+        "compose",
+        "-p",
+        "custom-file-app",
+        "-f",
+        "infra-compose.yml",
+        "stop"
+      ],
+      "restart": [
+        "docker",
+        "compose",
+        "-p",
+        "custom-file-app",
+        "-f",
+        "infra-compose.yml",
+        "restart"
+      ],
+      "down": [
+        "docker",
+        "compose",
+        "-p",
+        "custom-file-app",
+        "-f",
+        "infra-compose.yml",
+        "down"
+      ]
+    }
+  }
+]

@@ -1,0 +1,133 @@
+package server
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"time"
+
+	"docker-panel/internal/dockercli"
+	"docker-panel/internal/projects"
+)
+
+type Totals struct {
+	Running  int     `json:"running"`
+	Total    int     `json:"total"`
+	CPU      float64 `json:"cpu"`
+	MemBytes int64   `json:"memBytes"`
+}
+
+type Overview struct {
+	GeneratedAt time.Time        `json:"generatedAt"`
+	Groups      []projects.Group `json:"groups"`
+	Totals      Totals           `json:"totals"`
+	StatsError  string           `json:"statsError,omitempty"`
+}
+
+func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	registry, err := s.loadRegistry()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	containers, err := s.Docker.ListContainers(ctx)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "docker ps: "+err.Error())
+		return
+	}
+
+	overview := Overview{GeneratedAt: time.Now()}
+	stats, statsErr := s.cachedStats(ctx)
+	if statsErr != nil {
+		overview.StatsError = statsErr.Error()
+	}
+	overview.Totals = mergeStats(containers, stats)
+	overview.Groups = projects.Build(containers, registry)
+	writeJSON(w, http.StatusOK, overview)
+}
+
+func mergeStats(containers []dockercli.Container, stats []dockercli.Stat) Totals {
+	totals := Totals{Total: len(containers)}
+	for i := range containers {
+		if containers[i].State != "running" {
+			continue
+		}
+		totals.Running++
+		stat, ok := matchStat(stats, containers[i].ID)
+		if !ok {
+			continue
+		}
+		containers[i].CPUPercent = stat.CPUPercent
+		containers[i].MemBytes = stat.MemBytes
+		containers[i].MemUsage = stat.MemUsage
+		totals.CPU += stat.CPUPercent
+		totals.MemBytes += stat.MemBytes
+	}
+	return totals
+}
+
+func matchStat(stats []dockercli.Stat, id string) (dockercli.Stat, bool) {
+	for _, stat := range stats {
+		if strings.HasPrefix(stat.ID, id) || strings.HasPrefix(id, stat.ID) {
+			return stat, true
+		}
+	}
+	return dockercli.Stat{}, false
+}
+
+// --- Engine ---
+
+func (s *Server) handleEngine(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	writeJSON(w, http.StatusOK, s.Docker.Engine(ctx))
+}
+
+func (s *Server) handleEngineRestart(w http.ResponseWriter, r *http.Request) {
+	job, err := s.Jobs.Start("engine", "Restart Docker engine", "/", []string{"pkexec", "systemctl", "restart", "docker"})
+	if err != nil {
+		writeJobError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, job)
+}
+
+// --- Resources ---
+
+func (s *Server) handleResources(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+
+	response := map[string]any{"stats": []dockercli.Stat{}, "disk": []dockercli.DiskUsage{}}
+	stats, err := s.cachedStats(ctx)
+	if err != nil {
+		response["statsError"] = err.Error()
+	} else {
+		response["stats"] = stats
+	}
+	disk, err := s.Docker.DiskUsage(ctx)
+	if err != nil {
+		response["diskError"] = err.Error()
+	} else {
+		response["disk"] = disk
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (s *Server) handlePrune(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+	output, err := s.Docker.Prune(ctx, r.PathValue("kind"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"output": output})
+}
+
+func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"alerts": s.Alerts.List()})
+}

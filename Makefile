@@ -1,0 +1,50 @@
+GO ?= /usr/local/go/bin/go
+BIN := bin/docker-panel
+PREFIX_BIN := $(HOME)/.local/bin
+UNIT_DIR := $(HOME)/.config/systemd/user
+APP_DIR := $(HOME)/.local/share/applications
+CONFIG_DIR := $(HOME)/.config/docker-panel
+
+.PHONY: build test install uninstall
+
+build:
+	CGO_ENABLED=0 $(GO) build -trimpath -o $(BIN) .
+
+test:
+	$(GO) vet ./... && $(GO) test ./...
+
+install: build
+	mkdir -p $(PREFIX_BIN) $(UNIT_DIR) $(APP_DIR) $(CONFIG_DIR)
+	install -m 0755 $(BIN) $(PREFIX_BIN)/docker-panel
+	@if [ -f projects.local.json ] && [ ! -f $(CONFIG_DIR)/projects.json ]; then cp projects.local.json $(CONFIG_DIR)/projects.json; fi
+	printf '%s\n' \
+	  '[Unit]' \
+	  'Description=Docker Panel' \
+	  'After=default.target' \
+	  '' \
+	  '[Service]' \
+	  'ExecStart=%h/.local/bin/docker-panel' \
+	  'Restart=on-failure' \
+	  'RestartSec=3' \
+	  'Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus' \
+	  'Environment=DISPLAY=:0' \
+	  'Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin' \
+	  '' \
+	  '[Install]' \
+	  'WantedBy=default.target' > $(UNIT_DIR)/docker-panel.service
+	printf '%s\n' \
+	  '[Desktop Entry]' \
+	  'Type=Application' \
+	  'Name=Docker Panel' \
+	  'Exec=xdg-open http://127.0.0.1:7575' \
+	  'Icon=utilities-system-monitor' \
+	  'Terminal=false' \
+	  'Categories=System;' > $(APP_DIR)/docker-panel.desktop
+	systemctl --user daemon-reload
+	systemctl --user enable docker-panel
+	systemctl --user restart docker-panel
+
+uninstall:
+	-systemctl --user disable --now docker-panel
+	rm -f $(UNIT_DIR)/docker-panel.service $(APP_DIR)/docker-panel.desktop $(PREFIX_BIN)/docker-panel
+	systemctl --user daemon-reload
