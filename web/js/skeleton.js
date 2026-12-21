@@ -41,7 +41,7 @@ export function resourcesSkeleton() {
 
 export function alertsSkeleton() {
   const rows = [0, 1, 2, 3, 4].map(() => rowSkeleton(['120px', '60%', '50%', '80%'])).join('');
-  return `<div class="page-header"><div><h2>Alerts</h2><p class="muted">Crashes and unhealthy containers (last 50). Desktop notifications are sent as they happen.</p></div></div>
+  return `<div class="page-header"><div><h2>Alerts</h2><p class="muted">Crashes and unhealthy compose service containers (last 50). One-off <code>docker run</code> containers are ignored. Desktop notifications are sent as they happen.</p></div></div>
     <section class="card" aria-busy="true"><table><thead><tr><th>Time</th><th>Container</th><th>Reason</th><th>Message</th></tr></thead><tbody>${rows}</tbody></table></section>`;
 }
 

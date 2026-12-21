@@ -243,6 +243,15 @@ const handlers = {
   logs: (el) => openLogs(el.dataset.id, el.dataset.name),
   prune: (el) => prune(el.dataset.kind),
   'engine-restart': restartEngine,
+  async 'clear-alerts'() {
+    try {
+      await apiPost('/api/alerts/clear');
+      state.alerts = [];
+      renderAll();
+    } catch (err) {
+      reportError('Clear alerts', err);
+    }
+  },
   status(el) {
     state.status = normalizeStatus(state.page, el.dataset.status);
     syncFilterUrl();

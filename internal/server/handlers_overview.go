@@ -138,3 +138,8 @@ func (s *Server) handleResources(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"alerts": s.Alerts.List()})
 }
+
+func (s *Server) handleAlertsClear(w http.ResponseWriter, r *http.Request) {
+	s.Alerts.Clear()
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}

@@ -44,6 +44,14 @@ func (e Event) ContainerName() string {
 	return e.Actor.ID
 }
 
+// IsComposeService reports whether the container is a long-running compose
+// service. The compose project/service labels are inherited from the image, so
+// they also appear on one-off `docker run` containers; only real service
+// containers carry com.docker.compose.oneoff=False.
+func (e Event) IsComposeService() bool {
+	return e.Actor.Attributes["com.docker.compose.oneoff"] == "False"
+}
+
 // --- Rule ---
 
 type Rule struct {
@@ -69,10 +77,13 @@ func (r *Rule) Evaluate(event Event, now time.Time) (Alert, bool) {
 		r.lastStop[name] = now
 		return Alert{}, false
 	case action == "die":
+		if !event.IsComposeService() {
+			return Alert{}, false
+		}
 		return r.evaluateDie(event, name, now)
 	case strings.HasPrefix(action, "health_status"):
 		state := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(action, "health_status"), ":"))
-		if state != "unhealthy" {
+		if state != "unhealthy" || !event.IsComposeService() {
 			return Alert{}, false
 		}
 		return r.raise(name, "unhealthy", fmt.Sprintf("%s is unhealthy", name), now)

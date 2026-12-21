@@ -5,7 +5,7 @@ Small local web UI to monitor and control the native Docker Engine. Go standard 
 - Listens on `127.0.0.1:7575` (override with `-addr` or `DOCKER_PANEL_ADDR`, loopback only).
 - Talks to Docker through the `docker` CLI on context `default`.
 - Project registry: `~/.config/docker-panel/projects.json` (created from `internal/projects/projects.example.json` on first run).
-- Desktop alerts via `notify-send` for crashes and unhealthy containers.
+- Desktop alerts via `notify-send` for crashes and unhealthy compose service containers (one-off `docker run` containers are ignored); the Alerts page has a Clear button.
 
 ## Commands
 

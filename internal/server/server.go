@@ -58,6 +58,7 @@ func (s *Server) Handler() http.Handler {
 
 	// --- Alerts ---
 	mux.HandleFunc("GET /api/alerts", s.handleAlerts)
+	mux.HandleFunc("POST /api/alerts/clear", s.handleAlertsClear)
 
 	return Guard(s.Port, s.Token, mux)
 }
