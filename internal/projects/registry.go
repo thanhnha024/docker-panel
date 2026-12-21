@@ -13,10 +13,13 @@ import (
 //go:embed projects.example.json
 var defaultRegistry []byte
 
+var AppColors = map[string]bool{"blue": true, "violet": true, "pink": true, "orange": true, "teal": true, "indigo": true, "cyan": true, "brown": true}
+
 var requiredActions = []string{"up", "stop", "restart", "down"}
 
 type Project struct {
 	Name    string              `json:"name"`
+	Color   string              `json:"color,omitempty"`
 	Dir     string              `json:"dir"`
 	Actions map[string][]string `json:"actions"`
 	Extra   map[string][]string `json:"extra,omitempty"`
@@ -57,7 +60,11 @@ func Parse(data []byte) ([]Project, error) {
 		return nil, fmt.Errorf("parse project registry: %w", err)
 	}
 	seen := map[string]bool{}
-	for _, project := range list {
+	for i := range list {
+		project := list[i]
+		if !AppColors[project.Color] {
+			list[i].Color = ""
+		}
 		if err := project.Validate(); err != nil {
 			return nil, err
 		}

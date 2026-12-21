@@ -12,6 +12,7 @@ const StandaloneName = "Standalone"
 type Group struct {
 	Name       string                `json:"name"`
 	Dir        string                `json:"dir,omitempty"`
+	AppColor   string                `json:"appColor,omitempty"`
 	Registered bool                  `json:"registered"`
 	Standalone bool                  `json:"standalone"`
 	Color      string                `json:"color"`
@@ -40,6 +41,7 @@ func Build(containers []dockercli.Container, registry []Project) []Group {
 		registered[project.Name] = true
 		group := newGroup(project.Name, byProject[project.Name])
 		group.Dir = project.Dir
+		group.AppColor = project.Color
 		group.Registered = true
 		group.Extra = project.ExtraLabels()
 		groups = append(groups, group)

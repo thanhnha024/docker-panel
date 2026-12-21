@@ -1,4 +1,6 @@
-import { esc, icon, dot, formatBytes, parseDfSize, statusText } from './util.js';
+import { esc, icon, formatBytes, parseDfSize } from './util.js';
+import { gridCard, projectCard, stateBar } from './cards.js';
+import { stateCounts } from './colors.js';
 import { alertsSkeleton, projectsSkeleton, resourcesSkeleton } from './skeleton.js';
 import { ALERT_CHIPS, PROJECT_CHIPS, filterAlerts, filterProjects, filterStats, normalizeQuery, normalizeStatus } from './filters.js';
 
@@ -12,6 +14,12 @@ export function isGroupOpen(group, overrides, filtering = false) {
 function chipRow(chips, counts, active) {
   return `<div class="segments" role="group" aria-label="Status filter">${chips.map((chip) =>
     `<button class="seg ${chip.id === active ? 'active' : ''}" data-act="status" data-status="${chip.id}" aria-pressed="${chip.id === active}">${esc(chip.label)}<span class="seg-count">${counts[chip.id] ?? 0}</span></button>`).join('')}</div>`;
+}
+
+function viewToggle(view) {
+  const option = (id, label, iconName) =>
+    `<button class="seg ${view === id ? 'active' : ''}" data-act="view" data-view="${id}" aria-pressed="${view === id}">${icon(iconName)}${label}</button>`;
+  return `<div class="segments no-margin" role="group" aria-label="View">${option('list', 'List', 'list')}${option('grid', 'Grid', 'grid')}</div>`;
 }
 
 function plural(count, word) {
@@ -32,86 +40,23 @@ function diskUsedBytes(disk) {
   return disk.reduce((sum, row) => sum + parseDfSize(row.size), 0);
 }
 
+function runningTile(overview) {
+  const totals = overview.totals;
+  const counts = stateCounts(overview.groups.flatMap((group) => group.containers));
+  return `<div class="tile"><div class="label">Running containers</div><div class="value">${totals.running} / ${totals.total}</div>
+    <div class="tiny sub tile-bar">${stateBar(overview.groups.flatMap((group) => group.containers))}<span>${counts.error ? `${counts.error} with errors` : 'across all projects'}</span></div></div>`;
+}
+
 function renderTiles(overview, resources) {
   const totals = overview.totals;
   const diskSub = resources?.disk?.length ? 'images, containers, volumes, cache' : 'loading…';
   const diskValue = resources?.disk?.length ? formatBytes(diskUsedBytes(resources.disk)) : '—';
   return `<div class="tiles">
-    ${tile('Running containers', `${totals.running} / ${totals.total}`, 'across all projects')}
+    ${runningTile(overview)}
     ${tile('CPU', `${totals.cpu.toFixed(1)}%`, 'sum of running containers')}
     ${tile('Memory', formatBytes(totals.memBytes), 'sum of running containers')}
     ${tile('Disk used', diskValue, diskSub)}
   </div>`;
-}
-
-function portChips(ports) {
-  return ports
-    .map((port) => port.url
-      ? `<a class="chip" href="${esc(port.url)}" target="_blank" rel="noopener" title="container port ${port.containerPort}">:${port.hostPort}</a>`
-      : `<span class="chip muted" title="${esc(port.proto)} → ${port.containerPort}">:${port.hostPort}/${esc(port.proto)}</span>`)
-    .join('');
-}
-
-function containerActions(container) {
-  const running = container.state === 'running';
-  const button = (action, name, title) =>
-    `<button class="icon-btn" data-act="container" data-id="${esc(container.id)}" data-name="${esc(container.name)}" data-action="${action}" title="${title}">${icon(name)}</button>`;
-  return `<div class="row-actions">
-    ${running ? '' : button('start', 'play', 'Start')}
-    ${running ? button('stop', 'stop', 'Stop') + button('restart', 'restart', 'Restart') : ''}
-    <button class="icon-btn" data-act="logs" data-id="${esc(container.id)}" data-name="${esc(container.name)}" title="Logs">${icon('logs')}</button>
-  </div>`;
-}
-
-function containerRow(container) {
-  return `<tr>
-    <td class="truncate" title="${esc(container.name)}"><strong>${esc(container.name)}</strong></td>
-    <td class="mono muted truncate" title="${esc(container.image)}">${esc(container.image)}</td>
-    <td><span class="status">${dot(container.color)}${esc(statusText(container))}</span></td>
-    <td>${portChips(container.ports)}</td>
-    <td class="right">${containerActions(container)}</td>
-  </tr>`;
-}
-
-function groupActions(group) {
-  if (!group.registered) return '<span class="muted small">not in registry</span>';
-  const projectButton = (action, label, cls) =>
-    `<button class="btn sm ${cls}" data-act="project" data-name="${esc(group.name)}" data-action="${action}">${label}</button>`;
-  const extras = group.extra
-    .map((label) => `<button data-act="project-extra" data-name="${esc(group.name)}" data-extra="${esc(label)}">${esc(label)}</button>`)
-    .join('');
-  return `<div class="card-actions">
-    ${projectButton('up', 'Up', '')}
-    ${projectButton('stop', 'Stop', 'outline')}
-    ${projectButton('restart', 'Restart', 'outline')}
-    <div class="menu-wrap">
-      <button class="btn sm outline icon-only" data-act="menu" title="More actions">${icon('more')}</button>
-      <div class="menu" hidden>
-        ${extras}
-        <button class="danger" data-act="project" data-name="${esc(group.name)}" data-action="down">Down</button>
-      </div>
-    </div>
-  </div>`;
-}
-
-function projectCard(group, open) {
-  const table = group.containers.length
-    ? `<table class="containers"><colgroup><col class="c-name"><col class="c-image"><col class="c-status"><col class="c-ports"><col class="c-actions"></colgroup><thead><tr><th>Name</th><th>Image</th><th>Status</th><th>Ports</th><th></th></tr></thead>
-       <tbody>${group.containers.map(containerRow).join('')}</tbody></table>`
-    : '<div class="empty">Not created</div>';
-  return `<section class="card ${open ? 'open' : ''}">
-    <div class="card-header">
-      <button class="toggle" data-act="toggle" data-name="${esc(group.name)}">
-        <span class="chevron">${icon('chevron')}</span>
-        ${dot(group.color)}
-        <span class="title">${esc(group.name)}</span>
-        <span class="muted small">${esc(group.state)}</span>
-        <span class="muted small truncate path" title="${esc(group.dir || '')}">${esc(group.dir || '')}</span>
-      </button>
-      ${groupActions(group)}
-    </div>
-    ${open ? `<div class="card-body">${table}</div>` : ''}
-  </section>`;
 }
 
 export function renderProjects(state) {
@@ -123,8 +68,12 @@ export function renderProjects(state) {
   const groups = result.groups.slice().sort((a, b) => (b.running > 0) - (a.running > 0));
   const banner = overview.statsError ? `<div class="banner">Stats unavailable: ${esc(overview.statsError)}</div>` : '';
   const summary = filtering ? `<div class="result-line muted small">${plural(result.containerCount, 'container')} in ${plural(groups.length, 'project')}</div>` : '';
-  const cards = groups.length ? groups.map((g) => projectCard(g, isGroupOpen(g, overrides, filtering))).join('') : (filtering ? noMatches() : '<div class="empty">No projects</div>');
-  return `<div class="page-header"><div><h2>Projects</h2><p class="muted">Compose projects and standalone containers on the native engine.</p></div></div>
+  const fullByName = new Map(overview.groups.map((g) => [g.name, g]));
+  const grid = state.view === 'grid';
+  const renderCard = (g) => (grid ? gridCard(g, fullByName.get(g.name)) : projectCard(g, fullByName.get(g.name), isGroupOpen(g, overrides, filtering)));
+  const list = groups.map(renderCard).join('');
+  const cards = groups.length ? (grid ? `<div class="app-grid">${list}</div>` : list) : (filtering ? noMatches() : '<div class="empty">No projects</div>');
+  return `<div class="page-header"><div><h2>Projects</h2><p class="muted">Compose projects and standalone containers on the native engine.</p></div>${viewToggle(state.view)}</div>
     ${banner}${renderTiles(overview, resources)}${chipRow(PROJECT_CHIPS, result.counts, status)}${summary}${cards}`;
 }
 

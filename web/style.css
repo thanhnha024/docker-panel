@@ -65,7 +65,6 @@ svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width:
 .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 16px; }
 .card-header { display: flex; align-items: center; gap: 10px; padding: 10px 12px; min-height: 52px; }
 .card-header .title { font-weight: 600; }
-.card-header .path { flex: 1; min-width: 0; }
 .card-header .toggle { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; cursor: pointer; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; }
 .chevron { transition: transform .15s; color: var(--muted-foreground); }
 .card.open .chevron { transform: rotate(90deg); }
@@ -193,3 +192,60 @@ dialog.confirm.danger { width: 580px; max-height: 90vh; overflow: auto; }
 @media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
 .sk-tile { min-height: 102px; }
 .card-title-row.split { display: flex; align-items: center; justify-content: space-between; padding-top: 8px; padding-bottom: 8px; }
+
+/* --- App identity --- */
+.app-card {
+  --app-fg: oklch(0.50 0.15 var(--app-h)); --app-solid: oklch(0.58 0.16 var(--app-h));
+  position: relative; overflow: hidden; transition: border-color .15s;
+}
+.dark .app-card { --app-fg: oklch(0.80 0.12 var(--app-h)); --app-solid: oklch(0.70 0.14 var(--app-h)); }
+.app-card.neutral { --app-fg: var(--muted-foreground); --app-solid: var(--muted-foreground); --app-tint: var(--muted); --app-border: var(--border); }
+.app-card:not(.neutral) { --app-tint: color-mix(in oklch, var(--app-solid) 12%, transparent); --app-border: color-mix(in oklch, var(--app-solid) 35%, transparent); }
+.app-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--app-solid); }
+.app-card:hover, .app-card:focus-within { border-color: var(--app-border); }
+.app-card .card-header { min-height: 64px; padding: 10px 12px 10px 20px; gap: 14px; }
+.app-card .card-header .toggle { gap: 12px; border-radius: 6px; }
+.app-card .chevron { display: inline-flex; transition: transform .15s; }
+.avatar { width: 32px; height: 32px; flex: none; border-radius: 8px; background: var(--app-tint); color: var(--app-fg); display: inline-flex; align-items: center; justify-content: center; font-weight: 600; font-size: 13px; letter-spacing: .02em; }
+.title-block { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.title-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.app-card .title { font-size: 15px; font-weight: 600; white-space: nowrap; }
+.app-card .path { font-size: 12px; display: block; }
+.app-card tbody td:first-child { box-shadow: inset 3px 0 0 var(--app-solid); padding-left: 20px; }
+
+/* --- Status pill and state bar --- */
+.pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 6px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--muted); color: var(--muted-foreground); border: 1px solid transparent; }
+.pill svg { width: 14px; height: 14px; }
+.pill.running { color: var(--success); background: color-mix(in oklch, var(--success) 12%, transparent); }
+.pill.partial { color: var(--warning); background: color-mix(in oklch, var(--warning) 12%, transparent); }
+.pill.errors { color: var(--destructive); background: color-mix(in oklch, var(--destructive) 12%, transparent); }
+.state-bar { display: flex; flex: none; width: 80px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--border); }
+.state-bar i { display: block; height: 100%; }
+.seg-running { background: var(--success); }
+.seg-stopped { background: var(--muted-foreground); opacity: .55; }
+.seg-error { background: var(--destructive); }
+.tile-bar { display: flex; align-items: center; gap: 8px; }
+.tile-bar .state-bar { width: 64px; }
+
+/* --- App ports and actions --- */
+.app-ports { display: flex; align-items: center; gap: 4px; flex: none; min-height: 22px; }
+.app-ports .chip { margin: 0; background: var(--app-tint); color: var(--app-fg); border-color: transparent; transition: border-color .15s; }
+.app-ports .chip:hover { border-color: var(--app-solid); color: var(--app-fg); }
+.app-card .card-actions .btn { gap: 6px; }
+.app-card .card-actions .btn svg { width: 14px; height: 14px; }
+.app-card .btn.icon-only { width: 32px; }
+.app-card .menu { top: 36px; }
+.no-margin { margin-bottom: 0; }
+
+/* --- Grid view --- */
+.app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; align-items: stretch; }
+.app-grid .grid-card { margin: 0; padding: 14px 14px 14px 20px; display: flex; flex-direction: column; gap: 12px; }
+.grid-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.grid-meta { display: flex; align-items: center; gap: 12px; }
+.grid-actions { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.grid-actions .card-actions { flex-wrap: wrap; }
+.grid-card .app-ports { flex-wrap: wrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .app-card, .app-card .chevron, .app-ports .chip { transition: none; }
+}

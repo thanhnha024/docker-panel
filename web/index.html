@@ -8,6 +8,8 @@
 <script>
 (function () {
   var stored = localStorage.getItem('theme');
+  var forced = new URLSearchParams(location.search).get('theme');
+  if (forced) stored = forced;
   var dark = stored ? stored === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
   document.documentElement.classList.toggle('dark', dark);
 })();
