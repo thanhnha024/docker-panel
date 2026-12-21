@@ -78,6 +78,13 @@ td { padding: 0 12px; height: 40px; border-top: 1px solid var(--border); white-s
 tbody tr:first-child td { border-top: 0; }
 tbody tr:hover { background: var(--muted); }
 td.right, th.right { text-align: right; }
+table.containers { table-layout: fixed; }
+table.containers td { overflow: hidden; text-overflow: ellipsis; }
+.c-name { width: 22%; }
+.c-image { width: 26%; }
+.c-status { width: 20%; }
+.c-ports { width: 20%; }
+.c-actions { width: 120px; }
 .empty { padding: 28px; text-align: center; color: var(--muted-foreground); }
 .status { display: inline-flex; align-items: center; gap: 8px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted-foreground); flex: none; }
