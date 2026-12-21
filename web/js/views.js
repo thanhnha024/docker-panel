@@ -148,9 +148,9 @@ function diskRow(row, pruneKind, pruneLabel) {
 }
 
 const PRUNE_BY_TYPE = {
-  Images: ['images', 'Prune dangling images'],
-  Containers: ['containers', 'Prune stopped containers'],
-  'Build Cache': ['builder', 'Prune build cache'],
+  Images: ['images', 'Remove dangling images…'],
+  Containers: ['containers', 'Remove stopped containers…'],
+  'Build Cache': ['builder', 'Clear build cache…'],
 };
 
 export function renderResources(state) {

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -87,6 +88,17 @@ func (s *Server) handleEngine(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleEngineRestart(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Confirm string `json:"confirm"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if err := checkConfirm(req.Confirm, engineRestartPhrase); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	job, err := s.Jobs.Start("engine", "Restart Docker engine", "/", []string{"pkexec", "systemctl", "restart", "docker"})
 	if err != nil {
 		writeJobError(w, err)
@@ -115,17 +127,6 @@ func (s *Server) handleResources(w http.ResponseWriter, r *http.Request) {
 		response["disk"] = disk
 	}
 	writeJSON(w, http.StatusOK, response)
-}
-
-func (s *Server) handlePrune(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
-	defer cancel()
-	output, err := s.Docker.Prune(ctx, r.PathValue("kind"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"output": output})
 }
 
 func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {

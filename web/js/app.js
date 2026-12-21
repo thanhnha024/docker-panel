@@ -1,6 +1,7 @@
 import { apiGet, apiPost } from './api.js';
 import { esc, icon, clockTime } from './util.js';
-import { confirmDialog, reportError, toast } from './dialogs.js';
+import { dangerDialog, reportError, toast } from './dialogs.js';
+import { ENGINE_PHRASE, IMPACT, containersTitle, downImpact, imagesTitle } from './danger.js';
 import { closeDrawer, openJob, openLogs } from './drawers.js';
 import { normalizeQuery, normalizeStatus, readFilterParams, writeFilterParams } from './filters.js';
 import { renderAlerts, renderProjects, renderResources } from './views.js';
@@ -119,8 +120,17 @@ async function runJobRequest(request) {
 
 async function projectAction(name, action, extra) {
   if (action === 'down') {
-    const ok = await confirmDialog({ title: `Down ${name}?`, text: 'This stops and removes the containers and networks of this project. Volumes are kept.', confirmLabel: 'Down' });
-    if (!ok) return;
+    const started = await dangerDialog({
+      title: `Down ${name}?`,
+      impact: downImpact(name),
+      phrase: name,
+      confirmLabel: 'Down',
+      submit: async (confirm) => {
+        const job = await apiPost(`/api/projects/${encodeURIComponent(name)}/actions`, { action, confirm });
+        openJob(job, tick);
+      },
+    });
+    return started;
   }
   const body = extra ? { extra } : { action };
   runJobRequest(() => apiPost(`/api/projects/${encodeURIComponent(name)}/actions`, body));
@@ -136,24 +146,61 @@ async function containerAction(id, name, action) {
   tick();
 }
 
-async function prune(kind, label) {
-  const ok = await confirmDialog({ title: `${label}?`, text: 'This permanently deletes unused Docker data of this kind.', confirmLabel: 'Prune' });
-  if (!ok) return;
-  try {
-    const result = await apiPost(`/api/prune/${kind}`);
-    const last = (result.output || '').trim().split('\n').pop();
-    toast(last || 'Prune done');
-  } catch (err) {
-    reportError(label, err);
+// --- Prune and engine ---
+
+const PRUNE_LABELS = { containers: 'Remove stopped containers', images: 'Remove dangling images', builder: 'Clear build cache' };
+const PRUNE_BUTTONS = { containers: 'Remove containers', images: 'Remove images', builder: 'Clear build cache' };
+
+function pruneDialogOptions(kind, preview) {
+  if (kind === 'containers') {
+    const items = preview.containers.map((c) => ({ ...c, tag: c.inRegistry ? 'registry project' : '' }));
+    return { title: containersTitle(items.length), items, summary: items.length ? '' : 'There are no stopped containers.' };
   }
-  await refreshResources(true);
-  renderAll();
+  if (kind === 'images') {
+    const count = preview.images.length;
+    return { title: imagesTitle(count), summary: `${count} dangling image${count === 1 ? '' : 's'} · ${preview.totalSize || '0B'} to be freed.` };
+  }
+  return { title: 'Clear build cache?', summary: `${preview.totalSize || '0B'} of build cache is reclaimable.` };
+}
+
+async function prune(kind) {
+  let preview;
+  try {
+    preview = await apiGet(`/api/prune/preview?kind=${encodeURIComponent(kind)}`);
+  } catch (err) {
+    reportError(PRUNE_LABELS[kind], err);
+    return;
+  }
+  const options = pruneDialogOptions(kind, preview);
+  const done = await dangerDialog({
+    ...options,
+    impact: IMPACT[kind],
+    phrase: preview.phrase,
+    confirmLabel: PRUNE_BUTTONS[kind],
+    submit: async (confirm, selected) => {
+      const result = await apiPost('/api/prune', { kind, confirm, ids: selected.map((item) => item.id) });
+      const last = (result.output || '').trim().split('\n').pop();
+      toast(last || 'Done');
+    },
+  });
+  if (done) {
+    await refreshResources(true);
+    tick();
+  }
 }
 
 async function restartEngine() {
-  const ok = await confirmDialog({ title: 'Restart Docker engine?', text: 'All running containers will be interrupted. A system password dialog will appear.', confirmLabel: 'Restart engine' });
-  if (!ok) return;
-  runJobRequest(() => apiPost('/api/engine/restart'));
+  await dangerDialog({
+    title: 'Restart Docker engine?',
+    impact: IMPACT.engine,
+    summary: 'A system password dialog will appear.',
+    phrase: ENGINE_PHRASE,
+    confirmLabel: 'Restart engine',
+    submit: async (confirm) => {
+      const job = await apiPost('/api/engine/restart', { confirm });
+      openJob(job, tick);
+    },
+  });
 }
 
 // --- Events ---
@@ -175,7 +222,7 @@ const handlers = {
   'project-extra': (el) => projectAction(el.dataset.name, null, el.dataset.extra),
   container: (el) => containerAction(el.dataset.id, el.dataset.name, el.dataset.action),
   logs: (el) => openLogs(el.dataset.id, el.dataset.name),
-  prune: (el) => prune(el.dataset.kind, el.dataset.label),
+  prune: (el) => prune(el.dataset.kind),
   'engine-restart': restartEngine,
   status(el) {
     state.status = normalizeStatus(state.page, el.dataset.status);
@@ -277,7 +324,15 @@ function applyRoute() {
   renderAll();
 }
 
+const DIALOG_OPENERS = {
+  'prune-containers': () => prune('containers'),
+  'prune-images': () => prune('images'),
+  'prune-builder': () => prune('builder'),
+  'engine-restart': restartEngine,
+};
+
 window.addEventListener('hashchange', applyRoute);
+DIALOG_OPENERS[new URLSearchParams(location.search).get('confirm')]?.();
 applyRoute();
 tick();
 setInterval(tick, POLL_MS);

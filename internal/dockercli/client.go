@@ -5,11 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 )
 
 const engineContext = "default"
+
+const ContextEnv = "DOCKER_CONTEXT=" + engineContext
 
 type ExecFunc func(ctx context.Context, name string, args ...string) ([]byte, error)
 
@@ -23,6 +26,7 @@ func NewClient() *Client {
 
 func runCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = append(os.Environ(), ContextEnv)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -41,7 +45,9 @@ func DockerArgs(args ...string) []string {
 }
 
 func Command(ctx context.Context, args ...string) *exec.Cmd {
-	return exec.CommandContext(ctx, "docker", DockerArgs(args...)...)
+	cmd := exec.CommandContext(ctx, "docker", DockerArgs(args...)...)
+	cmd.Env = append(os.Environ(), ContextEnv)
+	return cmd
 }
 
 func (c *Client) docker(ctx context.Context, args ...string) ([]byte, error) {
@@ -102,23 +108,6 @@ func (c *Client) ContainerAction(ctx context.Context, action, id string) (string
 		return "", fmt.Errorf("invalid container id %q", id)
 	}
 	out, err := c.docker(ctx, action, id)
-	return strings.TrimSpace(string(out)), err
-}
-
-// --- Prune ---
-
-var pruneCommands = map[string][]string{
-	"containers": {"container", "prune", "-f"},
-	"images":     {"image", "prune", "-f"},
-	"builder":    {"builder", "prune", "-f"},
-}
-
-func (c *Client) Prune(ctx context.Context, kind string) (string, error) {
-	args, ok := pruneCommands[kind]
-	if !ok {
-		return "", fmt.Errorf("unsupported prune target %q", kind)
-	}
-	out, err := c.docker(ctx, args...)
 	return strings.TrimSpace(string(out)), err
 }
 

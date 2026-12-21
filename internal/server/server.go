@@ -55,7 +55,8 @@ func (s *Server) Handler() http.Handler {
 
 	// --- Resources ---
 	mux.HandleFunc("GET /api/resources", s.handleResources)
-	mux.HandleFunc("POST /api/prune/{kind}", s.handlePrune)
+	mux.HandleFunc("GET /api/prune/preview", s.handlePrunePreview)
+	mux.HandleFunc("POST /api/prune", s.handlePrune)
 
 	// --- Alerts ---
 	mux.HandleFunc("GET /api/alerts", s.handleAlerts)

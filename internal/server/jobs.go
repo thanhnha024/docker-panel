@@ -6,10 +6,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
 	"time"
+
+	"docker-panel/internal/dockercli"
 )
 
 const (
@@ -59,6 +62,7 @@ func (m *JobManager) Start(key, title, dir string, argv []string) (JobView, erro
 
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), dockercli.ContextEnv)
 	reader, writer := io.Pipe()
 	cmd.Stdout = writer
 	cmd.Stderr = writer

@@ -29,6 +29,7 @@ install: build
 	  'RestartSec=3' \
 	  'Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus' \
 	  'Environment=DISPLAY=:0' \
+	  'Environment=DOCKER_CONTEXT=default' \
 	  'Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin' \
 	  '' \
 	  '[Install]' \
