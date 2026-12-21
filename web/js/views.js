@@ -65,8 +65,8 @@ function containerActions(container) {
 
 function containerRow(container) {
   return `<tr>
-    <td><strong>${esc(container.name)}</strong></td>
-    <td class="mono muted truncate" style="max-width:260px" title="${esc(container.image)}">${esc(container.image)}</td>
+    <td class="truncate" title="${esc(container.name)}"><strong>${esc(container.name)}</strong></td>
+    <td class="mono muted truncate" title="${esc(container.image)}">${esc(container.image)}</td>
     <td><span class="status">${dot(container.color)}${esc(statusText(container))}</span></td>
     <td>${portChips(container.ports)}</td>
     <td class="right">${containerActions(container)}</td>
@@ -96,7 +96,7 @@ function groupActions(group) {
 
 function projectCard(group, open) {
   const table = group.containers.length
-    ? `<table><thead><tr><th>Name</th><th>Image</th><th>Status</th><th>Ports</th><th></th></tr></thead>
+    ? `<table class="containers"><colgroup><col class="c-name"><col class="c-image"><col class="c-status"><col class="c-ports"><col class="c-actions"></colgroup><thead><tr><th>Name</th><th>Image</th><th>Status</th><th>Ports</th><th></th></tr></thead>
        <tbody>${group.containers.map(containerRow).join('')}</tbody></table>`
     : '<div class="empty">Not created</div>';
   return `<section class="card ${open ? 'open' : ''}">
