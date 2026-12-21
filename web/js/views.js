@@ -1,4 +1,5 @@
 import { esc, icon, dot, formatBytes, parseDfSize, statusText } from './util.js';
+import { alertsSkeleton, projectsSkeleton, resourcesSkeleton } from './skeleton.js';
 import { ALERT_CHIPS, PROJECT_CHIPS, filterAlerts, filterProjects, filterStats, normalizeQuery, normalizeStatus } from './filters.js';
 
 // --- Filters ---
@@ -115,7 +116,7 @@ function projectCard(group, open) {
 
 export function renderProjects(state) {
   const { overview, resources, search, overrides } = state;
-  if (!overview) return '<div class="empty">Loading…</div>';
+  if (!overview || state.skeleton) return projectsSkeleton();
   const status = normalizeStatus('projects', state.status);
   const filtering = Boolean(normalizeQuery(search)) || status !== 'all';
   const result = filterProjects(overview.groups, search, status);
@@ -155,7 +156,7 @@ const PRUNE_BY_TYPE = {
 
 export function renderResources(state) {
   const { resources, search } = state;
-  if (!resources) return '<div class="empty">Loading…</div>';
+  if (!resources || state.skeleton) return resourcesSkeleton();
   const stats = filterStats(resources.stats, search).slice().sort((a, b) => b.cpuPercent - a.cpuPercent);
   const rows = stats.map((s) => `<tr>
     <td><strong>${esc(s.name)}</strong></td>
@@ -182,6 +183,7 @@ export function renderResources(state) {
 // --- Alerts ---
 
 export function renderAlerts(state) {
+  if (!state.alerts || state.skeleton) return alertsSkeleton();
   const status = normalizeStatus('alerts', state.status);
   const filtering = Boolean(normalizeQuery(state.search)) || status !== 'all';
   const result = filterAlerts(state.alerts, state.search, status);

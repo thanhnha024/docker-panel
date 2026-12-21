@@ -7,8 +7,8 @@
   --border: oklch(0.922 0 0); --ring: oklch(0.640 0.175 146.7); --radius: 0.625rem;
   --sidebar: oklch(0.985 0 0); --sidebar-primary: oklch(0.640 0.175 146.7); --sidebar-accent: oklch(0.95 0.03 146.7);
   --log-bg: oklch(0.2 0 0); --log-fg: oklch(0.9 0 0);
-  --font: Manrope, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", "DejaVu Sans Mono", Menlo, Consolas, monospace;
 }
 .dark {
   --background: oklch(0.145 0 0); --foreground: oklch(0.985 0 0); --card: oklch(0.205 0 0);
@@ -182,3 +182,13 @@ dialog.confirm.danger { width: 580px; max-height: 90vh; overflow: auto; }
 .danger-confirm code { font-family: var(--mono); background: var(--muted); padding: 1px 5px; border-radius: 4px; }
 .danger-confirm .input { width: 100%; }
 .danger-error { color: var(--destructive); margin-top: 8px; font-size: 13px; }
+
+/* --- Skeleton --- */
+.sk { display: block; max-width: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--muted) 25%, var(--border) 50%, var(--muted) 75%); background-size: 200% 100%; animation: sk-shimmer 1.4s ease-in-out infinite; }
+.card-header .sk, .card-header .grow { flex: none; }
+.card-header .grow { flex: 1; }
+.sk-gap { height: 8px; }
+.sk-line { height: 12px; margin-bottom: 10px; background-color: var(--log-bg); background-image: linear-gradient(90deg, oklch(1 0 0 / 6%) 25%, oklch(1 0 0 / 14%) 50%, oklch(1 0 0 / 6%) 75%); background-size: 200% 100%; }
+@keyframes sk-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
+.sk-tile { min-height: 102px; }

@@ -15,7 +15,8 @@ const state = {
   overview: null,
   resources: null,
   resourcesAt: 0,
-  alerts: [],
+  alerts: null,
+  skeleton: new URLSearchParams(location.search).has('skeleton'),
   engine: null,
   search: '',
   status: 'all',
@@ -53,8 +54,9 @@ function renderEngine() {
 function renderChrome() {
   document.getElementById('refreshed').textContent = state.overview ? `Updated ${clockTime(new Date(state.overview.generatedAt))}` : '';
   const count = document.getElementById('alert-count');
-  count.hidden = state.alerts.length === 0;
-  count.textContent = state.alerts.length;
+  const alertTotal = state.alerts?.length ?? 0;
+  count.hidden = alertTotal === 0;
+  count.textContent = alertTotal;
   document.querySelectorAll('[data-icon]').forEach((el) => { el.innerHTML = icon(el.dataset.icon); });
   const dark = document.documentElement.classList.contains('dark');
   document.getElementById('theme-toggle').innerHTML = icon(dark ? 'sun' : 'moon');

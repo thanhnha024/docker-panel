@@ -1,5 +1,6 @@
 import { apiGet } from './api.js';
 import { esc, icon } from './util.js';
+import { logsSkeleton } from './skeleton.js';
 import { reportError, toast } from './dialogs.js';
 
 const MAX_LOG_LINES = 5000;
@@ -33,7 +34,7 @@ export async function openLogs(containerId, containerName) {
       <label><input type="checkbox" id="log-follow"> Follow</label>
       <span class="muted small grow" id="log-info">Last 200 lines</span>
     </div>
-    <pre class="log-surface" id="log-surface">Loading…</pre>`, () => stopFollow());
+    <pre class="log-surface" id="log-surface" aria-busy="true">${logsSkeleton()}</pre>`, () => stopFollow());
 
   const surface = document.getElementById('log-surface');
   const filterInput = document.getElementById('log-filter');
