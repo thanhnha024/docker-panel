@@ -175,7 +175,7 @@ export function renderResources(state) {
   return `<div class="page-header"><div><h2>Resources</h2><p class="muted">Live CPU and memory per running container, and engine disk usage.</p></div></div>
     ${errors}
     <section class="card"><div class="card-title-row">Running containers</div>${statsBody}</section>
-    <section class="card"><div class="card-title-row">Disk usage</div>
+    <section class="card"><div class="card-title-row split">Disk usage<button class="btn sm outline" data-act="refresh-disk">Refresh</button></div>
       <table><thead><tr><th>Type</th><th>Count</th><th>Size</th><th>Reclaimable</th><th></th></tr></thead><tbody>${diskRows}</tbody></table>
     </section>`;
 }

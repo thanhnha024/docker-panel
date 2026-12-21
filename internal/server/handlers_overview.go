@@ -41,9 +41,15 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	overview := Overview{GeneratedAt: time.Now()}
-	stats, statsErr := s.cachedStats(ctx)
-	if statsErr != nil {
-		overview.StatsError = statsErr.Error()
+	var stats []dockercli.Stat
+	if r.URL.Query().Get("stats") == "1" {
+		var statsErr error
+		stats, statsErr = s.cachedStats(ctx)
+		if statsErr != nil {
+			overview.StatsError = statsErr.Error()
+		}
+	} else {
+		stats, _ = s.stats.Peek()
 	}
 	overview.Totals = mergeStats(containers, stats)
 	overview.Groups = projects.Build(containers, registry)
@@ -120,7 +126,7 @@ func (s *Server) handleResources(w http.ResponseWriter, r *http.Request) {
 	} else {
 		response["stats"] = stats
 	}
-	disk, err := s.Docker.DiskUsage(ctx)
+	disk, err := s.cachedDisk(ctx, r.URL.Query().Get("refresh") == "1")
 	if err != nil {
 		response["diskError"] = err.Error()
 	} else {

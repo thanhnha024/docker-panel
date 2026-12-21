@@ -35,7 +35,7 @@ export function resourcesSkeleton() {
   return `<div class="page-header"><div><h2>Resources</h2><p class="muted">Live CPU and memory per running container, and engine disk usage.</p></div></div>
     <section class="card" aria-busy="true"><div class="card-title-row">Running containers</div>
       <table><thead><tr><th>Container</th><th>CPU</th><th>Memory (used / limit)</th></tr></thead><tbody>${statRows}</tbody></table></section>
-    <section class="card"><div class="card-title-row">Disk usage</div>
+    <section class="card"><div class="card-title-row split">Disk usage<span class="sk" style="width:64px;height:28px"></span></div>
       <table><thead><tr><th>Type</th><th>Count</th><th>Size</th><th>Reclaimable</th><th></th></tr></thead><tbody>${diskRows}</tbody></table></section>`;
 }
 

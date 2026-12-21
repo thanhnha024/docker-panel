@@ -156,7 +156,7 @@ func (s *Server) imagePreview(ctx context.Context) ([]dockercli.DanglingImage, s
 }
 
 func (s *Server) builderPreview(ctx context.Context) (string, error) {
-	disk, err := s.Docker.DiskUsage(ctx)
+	disk, err := s.cachedDisk(ctx, true)
 	if err != nil {
 		return "", err
 	}

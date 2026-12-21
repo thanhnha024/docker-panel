@@ -7,7 +7,10 @@ import { normalizeQuery, normalizeStatus, readFilterParams, writeFilterParams } 
 import { renderAlerts, renderProjects, renderResources } from './views.js';
 
 const POLL_MS = 5000;
-const DISK_REFRESH_MS = 30000;
+const STATS_MS = 15000;
+const SIDE_MS = 15000;
+const DISK_MS = 120000;
+const STATS_PAGES = new Set(['projects', 'resources']);
 const PAGES = { projects: 'Projects', resources: 'Resources', alerts: 'Alerts' };
 
 const state = {
@@ -15,6 +18,8 @@ const state = {
   overview: null,
   resources: null,
   resourcesAt: 0,
+  statsAt: 0,
+  sideAt: 0,
   alerts: null,
   skeleton: new URLSearchParams(location.search).has('skeleton'),
   engine: null,
@@ -70,9 +75,14 @@ function renderAll() {
 
 // --- Polling ---
 
-async function refreshOverview() {
+function due(timestamp, interval) {
+  return Date.now() - timestamp >= interval - 1000;
+}
+
+async function refreshOverview(withStats) {
   try {
-    state.overview = await apiGet('/api/overview');
+    state.overview = await apiGet(withStats ? '/api/overview?stats=1' : '/api/overview');
+    if (withStats) state.statsAt = Date.now();
     state.lastError = '';
   } catch (err) {
     if (state.lastError !== err.message) reportError('Refresh', err);
@@ -80,18 +90,18 @@ async function refreshOverview() {
   }
 }
 
-async function refreshResources(force = false) {
-  const stale = Date.now() - state.resourcesAt > DISK_REFRESH_MS;
-  if (!force && state.page !== 'resources' && !stale && state.resources) return;
+async function refreshResources(refreshDisk = false) {
   try {
-    state.resources = await apiGet('/api/resources');
+    state.resources = await apiGet(refreshDisk ? '/api/resources?refresh=1' : '/api/resources');
     state.resourcesAt = Date.now();
+    state.statsAt = Date.now();
   } catch (err) {
     reportError('Resources', err);
   }
 }
 
 async function refreshSide() {
+  state.sideAt = Date.now();
   try {
     state.engine = await apiGet('/api/engine');
   } catch (err) {
@@ -104,8 +114,14 @@ async function refreshSide() {
   }
 }
 
-async function tick() {
-  await Promise.all([refreshOverview(), refreshSide(), refreshResources()]);
+async function tick(immediate = false) {
+  const statsPage = STATS_PAGES.has(state.page);
+  const withStats = statsPage && (immediate || due(state.statsAt, STATS_MS));
+  const tasks = [refreshOverview(withStats)];
+  if (immediate || due(state.sideAt, SIDE_MS) || !state.engine) tasks.push(refreshSide());
+  const needResources = !state.resources || due(state.resourcesAt, DISK_MS) || (state.page === 'resources' && withStats);
+  if (needResources) tasks.push(refreshResources());
+  await Promise.all(tasks);
   renderAll();
 }
 
@@ -114,7 +130,7 @@ async function tick() {
 async function runJobRequest(request) {
   try {
     const job = await request();
-    openJob(job, tick);
+    openJob(job, () => tick(true));
   } catch (err) {
     reportError('Action', err);
   }
@@ -129,7 +145,7 @@ async function projectAction(name, action, extra) {
       confirmLabel: 'Down',
       submit: async (confirm) => {
         const job = await apiPost(`/api/projects/${encodeURIComponent(name)}/actions`, { action, confirm });
-        openJob(job, tick);
+        openJob(job, () => tick(true));
       },
     });
     return started;
@@ -145,7 +161,7 @@ async function containerAction(id, name, action) {
   } catch (err) {
     reportError(`${name}: ${action}`, err);
   }
-  tick();
+  tick(true);
 }
 
 // --- Prune and engine ---
@@ -187,7 +203,7 @@ async function prune(kind) {
   });
   if (done) {
     await refreshResources(true);
-    tick();
+    tick(true);
   }
 }
 
@@ -200,7 +216,7 @@ async function restartEngine() {
     confirmLabel: 'Restart engine',
     submit: async (confirm) => {
       const job = await apiPost('/api/engine/restart', { confirm });
-      openJob(job, tick);
+      openJob(job, () => tick(true));
     },
   });
 }
@@ -232,6 +248,10 @@ const handlers = {
     renderPage();
   },
   'clear-filters': clearFilters,
+  async 'refresh-disk'() {
+    await refreshResources(true);
+    renderAll();
+  },
   menu(el) {
     const menu = el.parentElement.querySelector('.menu');
     const wasHidden = menu.hidden;
@@ -322,7 +342,7 @@ document.getElementById('theme-toggle').addEventListener('click', () => {
 function applyRoute() {
   const page = location.hash.replace('#', '');
   state.page = PAGES[page] ? page : 'projects';
-  if (state.page === 'resources') refreshResources(true).then(renderAll);
+  if (state.page === 'resources') refreshResources().then(renderAll);
   renderAll();
 }
 
@@ -336,5 +356,10 @@ const DIALOG_OPENERS = {
 window.addEventListener('hashchange', applyRoute);
 DIALOG_OPENERS[new URLSearchParams(location.search).get('confirm')]?.();
 applyRoute();
-tick();
-setInterval(tick, POLL_MS);
+tick(true);
+setInterval(() => {
+  if (document.visibilityState !== 'hidden') tick();
+}, POLL_MS);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') tick(true);
+});
