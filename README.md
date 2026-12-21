@@ -27,3 +27,16 @@ make uninstall
 ```
 
 `name` must equal the compose project name.
+
+## Cap Docker memory
+
+`scripts/docker-memlimit.sh` puts every container into a systemd slice with a hard memory cap, so a runaway stack cannot freeze the machine.
+
+```bash
+sudo bash scripts/docker-memlimit.sh            # 70% of RAM, 2G swap
+sudo bash scripts/docker-memlimit.sh 60 --swap 1G
+bash scripts/docker-memlimit.sh --status
+sudo bash scripts/docker-memlimit.sh --remove
+```
+
+Requires native Docker Engine with cgroup v2 and the systemd cgroup driver (Ubuntu 22.04+ default). Docker restarts once; running containers come back inside the limit.
