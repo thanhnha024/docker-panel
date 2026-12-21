@@ -267,3 +267,20 @@ func TestRemovableContainersExcludesRunning(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+func TestAlertsClear(t *testing.T) {
+	srv := &Server{Jobs: NewJobManager(), Alerts: notify.NewStore(), Token: testToken, Port: "7575",
+		Assets: fstest.MapFS{"index.html": {Data: []byte("x")}}}
+	srv.Alerts.Add(notify.Alert{Container: "web", Reason: "died"})
+	handler := srv.Handler()
+	if rec := do(handler, "POST", "/api/alerts/clear", "127.0.0.1:7575", nil); rec.Code == 200 {
+		t.Fatal("clear without token must be rejected")
+	}
+	if rec := doBody(handler, "POST", "/api/alerts/clear", "{}"); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"ok":true`) {
+		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
+	}
+	rec := do(handler, "GET", "/api/alerts", "127.0.0.1:7575", nil)
+	if !strings.Contains(rec.Body.String(), `"alerts":[]`) {
+		t.Fatalf("alerts not empty: %s", rec.Body.String())
+	}
+}

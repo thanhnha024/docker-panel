@@ -22,6 +22,12 @@ func (s *Store) Add(alert Alert) {
 	}
 }
 
+func (s *Store) Clear() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.alerts = nil
+}
+
 func (s *Store) List() []Alert {
 	s.mu.Lock()
 	defer s.mu.Unlock()

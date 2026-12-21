@@ -8,7 +8,7 @@ import (
 func event(action, name, exitCode string) Event {
 	var e Event
 	e.Action = action
-	e.Actor.Attributes = map[string]string{"name": name}
+	e.Actor.Attributes = map[string]string{"name": name, "com.docker.compose.oneoff": "False"}
 	if exitCode != "" {
 		e.Actor.Attributes["exitCode"] = exitCode
 	}
@@ -102,5 +102,42 @@ func TestStoreKeepsLast50NewestFirst(t *testing.T) {
 	list := store.List()
 	if len(list) != 50 || !list[0].Time.After(list[49].Time) {
 		t.Fatalf("len=%d", len(list))
+	}
+}
+
+func TestOnlyComposeServicesAlert(t *testing.T) {
+	cases := []struct {
+		name   string
+		action string
+		oneoff *string
+		want   bool
+	}{
+		{"die missing label", "die", nil, false},
+		{"die oneoff True", "die", ptr("True"), false},
+		{"die oneoff False", "die", ptr("False"), true},
+		{"unhealthy missing label", "health_status: unhealthy", nil, false},
+		{"unhealthy oneoff True", "health_status: unhealthy", ptr("True"), false},
+		{"unhealthy oneoff False", "health_status: unhealthy", ptr("False"), true},
+	}
+	for _, c := range cases {
+		e := event(c.action, "web", "1")
+		delete(e.Actor.Attributes, "com.docker.compose.oneoff")
+		if c.oneoff != nil {
+			e.Actor.Attributes["com.docker.compose.oneoff"] = *c.oneoff
+		}
+		if _, ok := NewRule().Evaluate(e, base); ok != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, ok, c.want)
+		}
+	}
+}
+
+func ptr(s string) *string { return &s }
+
+func TestStoreClear(t *testing.T) {
+	store := NewStore()
+	store.Add(Alert{Container: "c"})
+	store.Clear()
+	if len(store.List()) != 0 {
+		t.Fatal("store not cleared")
 	}
 }

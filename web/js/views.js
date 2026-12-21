@@ -145,7 +145,7 @@ export function renderAlerts(state) {
   const body = rows
     ? `<table><thead><tr><th>Time</th><th>Container</th><th>Reason</th><th>Message</th></tr></thead><tbody>${rows}</tbody></table>`
     : (filtering ? noMatches() : '<div class="empty">No alerts</div>');
-  return `<div class="page-header"><div><h2>Alerts</h2><p class="muted">Crashes and unhealthy containers (last 50). Desktop notifications are sent as they happen.</p></div></div>
+  return `<div class="page-header"><div><h2>Alerts</h2><p class="muted">Crashes and unhealthy compose service containers (last 50). One-off <code>docker run</code> containers are ignored. Desktop notifications are sent as they happen.</p></div>${state.alerts.length ? '<button class="btn sm outline" data-act="clear-alerts">Clear</button>' : ''}</div>
     ${chipRow(ALERT_CHIPS, result.counts, status)}
     ${filtering ? `<div class="result-line muted small">${plural(result.alerts.length, 'alert')}</div>` : ''}
     <section class="card">${body}</section>`;
