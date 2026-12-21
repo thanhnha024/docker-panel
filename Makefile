@@ -39,14 +39,15 @@ install: build
 	  'Type=Application' \
 	  'Name=Docker Panel' \
 	  'Exec=xdg-open http://127.0.0.1:7575' \
-	  'Icon=utilities-system-monitor' \
+	  'Icon=docker-panel' \
 	  'Terminal=false' \
 	  'Categories=System;' > $(APP_DIR)/docker-panel.desktop
+	install -Dm644 web/favicon.svg $(HOME)/.local/share/icons/hicolor/scalable/apps/docker-panel.svg
 	systemctl --user daemon-reload
 	systemctl --user enable docker-panel
 	systemctl --user restart docker-panel
 
 uninstall:
 	-systemctl --user disable --now docker-panel
-	rm -f $(UNIT_DIR)/docker-panel.service $(APP_DIR)/docker-panel.desktop $(PREFIX_BIN)/docker-panel
+	rm -f $(UNIT_DIR)/docker-panel.service $(APP_DIR)/docker-panel.desktop $(PREFIX_BIN)/docker-panel $(HOME)/.local/share/icons/hicolor/scalable/apps/docker-panel.svg
 	systemctl --user daemon-reload

@@ -34,6 +34,7 @@ func (s *Server) Handler() http.Handler {
 	// --- Pages ---
 	mux.HandleFunc("GET /{$}", s.handleIndex)
 	mux.Handle("GET /style.css", http.FileServerFS(s.Assets))
+	mux.Handle("GET /favicon.svg", http.FileServerFS(s.Assets))
 	mux.Handle("GET /js/", http.FileServerFS(s.Assets))
 
 	// --- Overview and engine ---
