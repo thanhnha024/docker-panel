@@ -1,25 +1,24 @@
 import { esc, icon, dot, formatBytes, parseDfSize, statusText } from './util.js';
+import { ALERT_CHIPS, PROJECT_CHIPS, filterAlerts, filterProjects, filterStats, normalizeQuery, normalizeStatus } from './filters.js';
 
-// --- Filtering ---
+// --- Filters ---
 
-function matches(text, needle) {
-  return text.toLowerCase().includes(needle);
-}
-
-function filterGroups(groups, needle) {
-  if (!needle) return groups;
-  return groups
-    .map((group) => {
-      if (matches(group.name, needle)) return group;
-      const containers = group.containers.filter((c) => matches(c.name, needle) || matches(c.image, needle));
-      return containers.length ? { ...group, containers } : null;
-    })
-    .filter(Boolean);
-}
-
-export function isGroupOpen(group, overrides) {
+export function isGroupOpen(group, overrides, filtering = false) {
   if (overrides.has(group.name)) return overrides.get(group.name);
-  return group.running > 0;
+  return filtering || group.running > 0;
+}
+
+function chipRow(chips, counts, active) {
+  return `<div class="segments" role="group" aria-label="Status filter">${chips.map((chip) =>
+    `<button class="seg ${chip.id === active ? 'active' : ''}" data-act="status" data-status="${chip.id}" aria-pressed="${chip.id === active}">${esc(chip.label)}<span class="seg-count">${counts[chip.id] ?? 0}</span></button>`).join('')}</div>`;
+}
+
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+function noMatches() {
+  return `<div class="empty"><div>No matches</div><button class="btn sm outline" data-act="clear-filters">Clear filters</button></div>`;
 }
 
 // --- Projects ---
@@ -117,11 +116,15 @@ function projectCard(group, open) {
 export function renderProjects(state) {
   const { overview, resources, search, overrides } = state;
   if (!overview) return '<div class="empty">Loading…</div>';
-  const groups = filterGroups(overview.groups, search).slice().sort((a, b) => (b.running > 0) - (a.running > 0));
+  const status = normalizeStatus('projects', state.status);
+  const filtering = Boolean(normalizeQuery(search)) || status !== 'all';
+  const result = filterProjects(overview.groups, search, status);
+  const groups = result.groups.slice().sort((a, b) => (b.running > 0) - (a.running > 0));
   const banner = overview.statsError ? `<div class="banner">Stats unavailable: ${esc(overview.statsError)}</div>` : '';
-  const cards = groups.length ? groups.map((g) => projectCard(g, search ? true : isGroupOpen(g, overrides))).join('') : '<div class="empty">No projects match</div>';
+  const summary = filtering ? `<div class="result-line muted small">${plural(result.containerCount, 'container')} in ${plural(groups.length, 'project')}</div>` : '';
+  const cards = groups.length ? groups.map((g) => projectCard(g, isGroupOpen(g, overrides, filtering))).join('') : (filtering ? noMatches() : '<div class="empty">No projects</div>');
   return `<div class="page-header"><div><h2>Projects</h2><p class="muted">Compose projects and standalone containers on the native engine.</p></div></div>
-    ${banner}${renderTiles(overview, resources)}${cards}`;
+    ${banner}${renderTiles(overview, resources)}${chipRow(PROJECT_CHIPS, result.counts, status)}${summary}${cards}`;
 }
 
 // --- Resources ---
@@ -153,8 +156,7 @@ const PRUNE_BY_TYPE = {
 export function renderResources(state) {
   const { resources, search } = state;
   if (!resources) return '<div class="empty">Loading…</div>';
-  const needle = search;
-  const stats = resources.stats.filter((s) => !needle || matches(s.name, needle)).slice().sort((a, b) => b.cpuPercent - a.cpuPercent);
+  const stats = filterStats(resources.stats, search).slice().sort((a, b) => b.cpuPercent - a.cpuPercent);
   const rows = stats.map((s) => `<tr>
     <td><strong>${esc(s.name)}</strong></td>
     <td>${s.cpuPercent.toFixed(2)}%${bar(s.cpuPercent)}</td>
@@ -162,7 +164,7 @@ export function renderResources(state) {
   </tr>`).join('');
   const statsBody = rows
     ? `<table><thead><tr><th>Container</th><th>CPU</th><th>Memory (used / limit)</th></tr></thead><tbody>${rows}</tbody></table>`
-    : '<div class="empty">No running containers</div>';
+    : (normalizeQuery(search) ? noMatches() : '<div class="empty">No running containers</div>');
   const diskRows = resources.disk.map((row) => {
     const [kind, label] = PRUNE_BY_TYPE[row.type] || [];
     return diskRow(row, kind, label);
@@ -180,8 +182,10 @@ export function renderResources(state) {
 // --- Alerts ---
 
 export function renderAlerts(state) {
-  const { alerts } = state;
-  const rows = alerts.map((alert) => `<tr>
+  const status = normalizeStatus('alerts', state.status);
+  const filtering = Boolean(normalizeQuery(state.search)) || status !== 'all';
+  const result = filterAlerts(state.alerts, state.search, status);
+  const rows = result.alerts.map((alert) => `<tr>
     <td class="muted">${esc(new Date(alert.time).toLocaleString())}</td>
     <td><strong>${esc(alert.container)}</strong></td>
     <td><span class="status"><span class="dot destructive"></span>${esc(alert.reason)}</span></td>
@@ -189,7 +193,9 @@ export function renderAlerts(state) {
   </tr>`).join('');
   const body = rows
     ? `<table><thead><tr><th>Time</th><th>Container</th><th>Reason</th><th>Message</th></tr></thead><tbody>${rows}</tbody></table>`
-    : '<div class="empty">No alerts</div>';
+    : (filtering ? noMatches() : '<div class="empty">No alerts</div>');
   return `<div class="page-header"><div><h2>Alerts</h2><p class="muted">Crashes and unhealthy containers (last 50). Desktop notifications are sent as they happen.</p></div></div>
+    ${chipRow(ALERT_CHIPS, result.counts, status)}
+    ${filtering ? `<div class="result-line muted small">${plural(result.alerts.length, 'alert')}</div>` : ''}
     <section class="card">${body}</section>`;
 }

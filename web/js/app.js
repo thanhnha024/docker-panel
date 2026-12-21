@@ -2,6 +2,7 @@ import { apiGet, apiPost } from './api.js';
 import { esc, icon, clockTime } from './util.js';
 import { confirmDialog, reportError, toast } from './dialogs.js';
 import { closeDrawer, openJob, openLogs } from './drawers.js';
+import { normalizeQuery, normalizeStatus, readFilterParams, writeFilterParams } from './filters.js';
 import { renderAlerts, renderProjects, renderResources } from './views.js';
 
 const POLL_MS = 5000;
@@ -16,6 +17,7 @@ const state = {
   alerts: [],
   engine: null,
   search: '',
+  status: 'all',
   overrides: new Map(),
   lastError: '',
 };
@@ -175,6 +177,12 @@ const handlers = {
   logs: (el) => openLogs(el.dataset.id, el.dataset.name),
   prune: (el) => prune(el.dataset.kind, el.dataset.label),
   'engine-restart': restartEngine,
+  status(el) {
+    state.status = normalizeStatus(state.page, el.dataset.status);
+    syncFilterUrl();
+    renderPage();
+  },
+  'clear-filters': clearFilters,
   menu(el) {
     const menu = el.parentElement.querySelector('.menu');
     const wasHidden = menu.hidden;
@@ -196,10 +204,65 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') closeDrawer();
 });
 
-document.getElementById('search').addEventListener('input', (event) => {
-  state.search = event.target.value.trim().toLowerCase();
+// --- Search and filters ---
+
+const searchEl = document.getElementById('search');
+const searchClearEl = document.getElementById('search-clear');
+
+function syncFilterUrl() {
+  const query = writeFilterParams(state.search.trim(), state.status);
+  history.replaceState(null, '', `${location.pathname}${query}${location.hash}`);
+}
+
+function applyFilters() {
+  searchClearEl.hidden = !searchEl.value;
+  syncFilterUrl();
   renderPage();
+}
+
+function setSearch(value) {
+  searchEl.value = value;
+  state.search = value;
+  applyFilters();
+}
+
+function clearFilters() {
+  state.status = 'all';
+  setSearch('');
+}
+
+searchEl.addEventListener('input', () => {
+  state.search = searchEl.value;
+  applyFilters();
 });
+
+searchEl.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && searchEl.value) {
+    event.preventDefault();
+    setSearch('');
+  }
+});
+
+searchClearEl.innerHTML = icon('close');
+searchClearEl.addEventListener('click', () => {
+  setSearch('');
+  searchEl.focus();
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+  const target = event.target;
+  if (target.closest?.('input, textarea, select, [contenteditable], dialog')) return;
+  event.preventDefault();
+  searchEl.focus();
+  searchEl.select();
+});
+
+const initial = readFilterParams(location.search);
+state.search = initial.q;
+state.status = initial.status;
+searchEl.value = initial.q;
+searchClearEl.hidden = !initial.q;
 
 document.getElementById('theme-toggle').addEventListener('click', () => {
   const dark = document.documentElement.classList.toggle('dark');
