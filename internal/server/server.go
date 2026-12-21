@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/http"
-	"sync"
 	"time"
 
 	"docker-panel/internal/dockercli"
@@ -25,10 +24,8 @@ type Server struct {
 	Port         string
 	Assets       fs.FS
 
-	statsMu    sync.Mutex
-	statsAt    time.Time
-	statsCache []dockercli.Stat
-	statsErr   error
+	stats ttlCache[[]dockercli.Stat]
+	disk  ttlCache[[]dockercli.DiskUsage]
 }
 
 func (s *Server) Handler() http.Handler {
@@ -55,7 +52,8 @@ func (s *Server) Handler() http.Handler {
 
 	// --- Resources ---
 	mux.HandleFunc("GET /api/resources", s.handleResources)
-	mux.HandleFunc("POST /api/prune/{kind}", s.handlePrune)
+	mux.HandleFunc("GET /api/prune/preview", s.handlePrunePreview)
+	mux.HandleFunc("POST /api/prune", s.handlePrune)
 
 	// --- Alerts ---
 	mux.HandleFunc("GET /api/alerts", s.handleAlerts)
@@ -75,19 +73,22 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Write(page)
 }
 
-// --- Cached stats ---
+// --- Cached docker queries ---
 
 func (s *Server) cachedStats(ctx context.Context) ([]dockercli.Stat, error) {
-	s.statsMu.Lock()
-	defer s.statsMu.Unlock()
-	if time.Since(s.statsAt) < 4*time.Second {
-		return s.statsCache, s.statsErr
-	}
-	statsCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	s.statsCache, s.statsErr = s.Docker.Stats(statsCtx)
-	s.statsAt = time.Now()
-	return s.statsCache, s.statsErr
+	return s.stats.Get(statsTTL, false, func() ([]dockercli.Stat, error) {
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+		defer cancel()
+		return s.Docker.Stats(fetchCtx)
+	})
+}
+
+func (s *Server) cachedDisk(ctx context.Context, force bool) ([]dockercli.DiskUsage, error) {
+	return s.disk.Get(diskTTL, force, func() ([]dockercli.DiskUsage, error) {
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		return s.Docker.DiskUsage(fetchCtx)
+	})
 }
 
 func (s *Server) loadRegistry() ([]projects.Project, error) {

@@ -13,8 +13,9 @@ import (
 )
 
 type projectActionRequest struct {
-	Action string `json:"action"`
-	Extra  string `json:"extra"`
+	Action  string `json:"action"`
+	Extra   string `json:"extra"`
+	Confirm string `json:"confirm"`
 }
 
 // --- Project actions ---
@@ -49,6 +50,12 @@ func (s *Server) handleProjectAction(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		writeError(w, http.StatusNotFound, "project not in registry")
 		return
+	}
+	if req.Extra == "" && req.Action == "down" {
+		if err := checkConfirm(req.Confirm, project.Name); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	title, argv, err := resolveCommand(project, req)
 	if err != nil {

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -40,9 +41,15 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	overview := Overview{GeneratedAt: time.Now()}
-	stats, statsErr := s.cachedStats(ctx)
-	if statsErr != nil {
-		overview.StatsError = statsErr.Error()
+	var stats []dockercli.Stat
+	if r.URL.Query().Get("stats") == "1" {
+		var statsErr error
+		stats, statsErr = s.cachedStats(ctx)
+		if statsErr != nil {
+			overview.StatsError = statsErr.Error()
+		}
+	} else {
+		stats, _ = s.stats.Peek()
 	}
 	overview.Totals = mergeStats(containers, stats)
 	overview.Groups = projects.Build(containers, registry)
@@ -87,6 +94,17 @@ func (s *Server) handleEngine(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleEngineRestart(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Confirm string `json:"confirm"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if err := checkConfirm(req.Confirm, engineRestartPhrase); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	job, err := s.Jobs.Start("engine", "Restart Docker engine", "/", []string{"pkexec", "systemctl", "restart", "docker"})
 	if err != nil {
 		writeJobError(w, err)
@@ -108,24 +126,13 @@ func (s *Server) handleResources(w http.ResponseWriter, r *http.Request) {
 	} else {
 		response["stats"] = stats
 	}
-	disk, err := s.Docker.DiskUsage(ctx)
+	disk, err := s.cachedDisk(ctx, r.URL.Query().Get("refresh") == "1")
 	if err != nil {
 		response["diskError"] = err.Error()
 	} else {
 		response["disk"] = disk
 	}
 	writeJSON(w, http.StatusOK, response)
-}
-
-func (s *Server) handlePrune(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
-	defer cancel()
-	output, err := s.Docker.Prune(ctx, r.PathValue("kind"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"output": output})
 }
 
 func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {

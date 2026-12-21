@@ -3,11 +3,13 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
+	"docker-panel/internal/dockercli"
 	"docker-panel/internal/notify"
 )
 
@@ -92,7 +94,7 @@ func TestUnknownContainerActionRejected(t *testing.T) {
 }
 
 func TestUnknownPruneTargetRejected(t *testing.T) {
-	rec := do(newTestServer(), "POST", "/api/prune/volumes", "127.0.0.1:7575", map[string]string{tokenHeader: testToken})
+	rec := doBody(newTestServer(), "POST", "/api/prune", `{"kind":"volumes","confirm":"prune volumes"}`)
 	if rec.Code != 400 {
 		t.Errorf("got %d want 400", rec.Code)
 	}
@@ -158,5 +160,110 @@ func TestJobMissingBinaryFails(t *testing.T) {
 	view := waitJob(t, manager, started.ID)
 	if view.Status != "failed" {
 		t.Errorf("view: %+v", view)
+	}
+}
+
+// --- Confirmation ---
+
+func doBody(handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Host = "127.0.0.1:7575"
+	req.Header.Set(tokenHeader, testToken)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestCheckConfirm(t *testing.T) {
+	if err := checkConfirm("prune images", "prune images"); err != nil {
+		t.Errorf("exact match rejected: %v", err)
+	}
+	for _, got := range []string{"", "Prune images", "prune images ", "prune"} {
+		if err := checkConfirm(got, "prune images"); err == nil {
+			t.Errorf("%q accepted", got)
+		}
+	}
+	if err := checkConfirm("", ""); err == nil {
+		t.Error("empty expected phrase must never match")
+	}
+}
+
+func TestPruneRequiresConfirmPhrase(t *testing.T) {
+	handler := newTestServer()
+	for _, body := range []string{
+		`{"kind":"images"}`,
+		`{"kind":"images","confirm":"prune containers"}`,
+		`{"kind":"builder","confirm":"prune images"}`,
+		`{"kind":"containers","ids":["abc123"],"confirm":""}`,
+	} {
+		if rec := doBody(handler, "POST", "/api/prune", body); rec.Code != 400 || !strings.Contains(rec.Body.String(), "confirmation") {
+			t.Errorf("%s: got %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestPreviewUnknownKindRejected(t *testing.T) {
+	if rec := do(newTestServer(), "GET", "/api/prune/preview?kind=volumes", "127.0.0.1:7575", nil); rec.Code != 400 {
+		t.Errorf("got %d", rec.Code)
+	}
+}
+
+func TestEngineRestartRequiresConfirm(t *testing.T) {
+	handler := newTestServer()
+	for _, body := range []string{`{}`, `{"confirm":"restart"}`, `{"confirm":"Restart Engine"}`} {
+		if rec := doBody(handler, "POST", "/api/engine/restart", body); rec.Code != 400 {
+			t.Errorf("%s: got %d", body, rec.Code)
+		}
+	}
+}
+
+func TestProjectDownRequiresConfirm(t *testing.T) {
+	path := t.TempDir() + "/projects.json"
+	registry := `[{"name":"my-app","dir":"/tmp","actions":{"up":["true"],"stop":["true"],"restart":["true"],"down":["true"]}}]`
+	if err := os.WriteFile(path, []byte(registry), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := &Server{Jobs: NewJobManager(), Alerts: notify.NewStore(), Token: testToken, Port: "7575", RegistryPath: path,
+		Assets: fstest.MapFS{"index.html": {Data: []byte("x")}}}
+	handler := srv.Handler()
+	for _, body := range []string{`{"action":"down"}`, `{"action":"down","confirm":"other"}`, `{"action":"down","confirm":"MY-APP"}`} {
+		if rec := doBody(handler, "POST", "/api/projects/my-app/actions", body); rec.Code != 400 {
+			t.Errorf("%s: got %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := doBody(handler, "POST", "/api/projects/my-app/actions", `{"action":"down","confirm":"my-app"}`); rec.Code != 202 {
+		t.Errorf("valid confirm: got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestValidateRemoveIDs(t *testing.T) {
+	containers := []dockercli.Container{
+		{ID: "aaa111", Name: "old-job", State: "exited"},
+		{ID: "bbb222", Name: "web", State: "running"},
+		{ID: "ccc333", Name: "fresh", State: "created"},
+	}
+	if err := validateRemoveIDs([]string{"aaa111", "ccc333"}, containers); err != nil {
+		t.Errorf("valid ids rejected: %v", err)
+	}
+	cases := map[string][]string{
+		"running id":       {"bbb222"},
+		"unknown id":       {"zzz999"},
+		"empty":            {},
+		"flag injection":   {"-f"},
+		"duplicate":        {"aaa111", "aaa111"},
+		"mixed with valid": {"aaa111", "bbb222"},
+	}
+	for name, ids := range cases {
+		if err := validateRemoveIDs(ids, containers); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}
+
+func TestRemovableContainersExcludesRunning(t *testing.T) {
+	containers := []dockercli.Container{{ID: "a", State: "running"}, {ID: "b", State: "exited"}, {ID: "c", State: "paused"}, {ID: "d", State: "dead"}}
+	got := removableContainers(containers)
+	if len(got) != 2 || got[0].ID != "b" || got[1].ID != "d" {
+		t.Errorf("got %+v", got)
 	}
 }

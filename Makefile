@@ -12,6 +12,7 @@ build:
 
 test:
 	$(GO) vet ./... && $(GO) test ./...
+	@if command -v node >/dev/null 2>&1; then node --test web/tests/*.test.mjs; else echo 'node not found, skipping web tests'; fi
 
 install: build
 	mkdir -p $(PREFIX_BIN) $(UNIT_DIR) $(APP_DIR) $(CONFIG_DIR)
@@ -28,6 +29,7 @@ install: build
 	  'RestartSec=3' \
 	  'Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus' \
 	  'Environment=DISPLAY=:0' \
+	  'Environment=DOCKER_CONTEXT=default' \
 	  'Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin' \
 	  '' \
 	  '[Install]' \

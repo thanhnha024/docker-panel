@@ -1,11 +1,16 @@
 import { apiGet, apiPost } from './api.js';
 import { esc, icon, clockTime } from './util.js';
-import { confirmDialog, reportError, toast } from './dialogs.js';
+import { dangerDialog, reportError, toast } from './dialogs.js';
+import { ENGINE_PHRASE, IMPACT, containersTitle, downImpact, imagesTitle } from './danger.js';
 import { closeDrawer, openJob, openLogs } from './drawers.js';
+import { normalizeQuery, normalizeStatus, readFilterParams, writeFilterParams } from './filters.js';
 import { renderAlerts, renderProjects, renderResources } from './views.js';
 
 const POLL_MS = 5000;
-const DISK_REFRESH_MS = 30000;
+const STATS_MS = 15000;
+const SIDE_MS = 15000;
+const DISK_MS = 120000;
+const STATS_PAGES = new Set(['projects', 'resources']);
 const PAGES = { projects: 'Projects', resources: 'Resources', alerts: 'Alerts' };
 
 const state = {
@@ -13,9 +18,13 @@ const state = {
   overview: null,
   resources: null,
   resourcesAt: 0,
-  alerts: [],
+  statsAt: 0,
+  sideAt: 0,
+  alerts: null,
+  skeleton: new URLSearchParams(location.search).has('skeleton'),
   engine: null,
   search: '',
+  status: 'all',
   overrides: new Map(),
   lastError: '',
 };
@@ -50,8 +59,9 @@ function renderEngine() {
 function renderChrome() {
   document.getElementById('refreshed').textContent = state.overview ? `Updated ${clockTime(new Date(state.overview.generatedAt))}` : '';
   const count = document.getElementById('alert-count');
-  count.hidden = state.alerts.length === 0;
-  count.textContent = state.alerts.length;
+  const alertTotal = state.alerts?.length ?? 0;
+  count.hidden = alertTotal === 0;
+  count.textContent = alertTotal;
   document.querySelectorAll('[data-icon]').forEach((el) => { el.innerHTML = icon(el.dataset.icon); });
   const dark = document.documentElement.classList.contains('dark');
   document.getElementById('theme-toggle').innerHTML = icon(dark ? 'sun' : 'moon');
@@ -65,9 +75,14 @@ function renderAll() {
 
 // --- Polling ---
 
-async function refreshOverview() {
+function due(timestamp, interval) {
+  return Date.now() - timestamp >= interval - 1000;
+}
+
+async function refreshOverview(withStats) {
   try {
-    state.overview = await apiGet('/api/overview');
+    state.overview = await apiGet(withStats ? '/api/overview?stats=1' : '/api/overview');
+    if (withStats) state.statsAt = Date.now();
     state.lastError = '';
   } catch (err) {
     if (state.lastError !== err.message) reportError('Refresh', err);
@@ -75,18 +90,18 @@ async function refreshOverview() {
   }
 }
 
-async function refreshResources(force = false) {
-  const stale = Date.now() - state.resourcesAt > DISK_REFRESH_MS;
-  if (!force && state.page !== 'resources' && !stale && state.resources) return;
+async function refreshResources(refreshDisk = false) {
   try {
-    state.resources = await apiGet('/api/resources');
+    state.resources = await apiGet(refreshDisk ? '/api/resources?refresh=1' : '/api/resources');
     state.resourcesAt = Date.now();
+    state.statsAt = Date.now();
   } catch (err) {
     reportError('Resources', err);
   }
 }
 
 async function refreshSide() {
+  state.sideAt = Date.now();
   try {
     state.engine = await apiGet('/api/engine');
   } catch (err) {
@@ -99,8 +114,14 @@ async function refreshSide() {
   }
 }
 
-async function tick() {
-  await Promise.all([refreshOverview(), refreshSide(), refreshResources()]);
+async function tick(immediate = false) {
+  const statsPage = STATS_PAGES.has(state.page);
+  const withStats = statsPage && (immediate || due(state.statsAt, STATS_MS));
+  const tasks = [refreshOverview(withStats)];
+  if (immediate || due(state.sideAt, SIDE_MS) || !state.engine) tasks.push(refreshSide());
+  const needResources = !state.resources || due(state.resourcesAt, DISK_MS) || (state.page === 'resources' && withStats);
+  if (needResources) tasks.push(refreshResources());
+  await Promise.all(tasks);
   renderAll();
 }
 
@@ -109,7 +130,7 @@ async function tick() {
 async function runJobRequest(request) {
   try {
     const job = await request();
-    openJob(job, tick);
+    openJob(job, () => tick(true));
   } catch (err) {
     reportError('Action', err);
   }
@@ -117,8 +138,17 @@ async function runJobRequest(request) {
 
 async function projectAction(name, action, extra) {
   if (action === 'down') {
-    const ok = await confirmDialog({ title: `Down ${name}?`, text: 'This stops and removes the containers and networks of this project. Volumes are kept.', confirmLabel: 'Down' });
-    if (!ok) return;
+    const started = await dangerDialog({
+      title: `Down ${name}?`,
+      impact: downImpact(name),
+      phrase: name,
+      confirmLabel: 'Down',
+      submit: async (confirm) => {
+        const job = await apiPost(`/api/projects/${encodeURIComponent(name)}/actions`, { action, confirm });
+        openJob(job, () => tick(true));
+      },
+    });
+    return started;
   }
   const body = extra ? { extra } : { action };
   runJobRequest(() => apiPost(`/api/projects/${encodeURIComponent(name)}/actions`, body));
@@ -131,27 +161,64 @@ async function containerAction(id, name, action) {
   } catch (err) {
     reportError(`${name}: ${action}`, err);
   }
-  tick();
+  tick(true);
 }
 
-async function prune(kind, label) {
-  const ok = await confirmDialog({ title: `${label}?`, text: 'This permanently deletes unused Docker data of this kind.', confirmLabel: 'Prune' });
-  if (!ok) return;
-  try {
-    const result = await apiPost(`/api/prune/${kind}`);
-    const last = (result.output || '').trim().split('\n').pop();
-    toast(last || 'Prune done');
-  } catch (err) {
-    reportError(label, err);
+// --- Prune and engine ---
+
+const PRUNE_LABELS = { containers: 'Remove stopped containers', images: 'Remove dangling images', builder: 'Clear build cache' };
+const PRUNE_BUTTONS = { containers: 'Remove containers', images: 'Remove images', builder: 'Clear build cache' };
+
+function pruneDialogOptions(kind, preview) {
+  if (kind === 'containers') {
+    const items = preview.containers.map((c) => ({ ...c, tag: c.inRegistry ? 'registry project' : '' }));
+    return { title: containersTitle(items.length), items, summary: items.length ? '' : 'There are no stopped containers.' };
   }
-  await refreshResources(true);
-  renderAll();
+  if (kind === 'images') {
+    const count = preview.images.length;
+    return { title: imagesTitle(count), summary: `${count} dangling image${count === 1 ? '' : 's'} · ${preview.totalSize || '0B'} to be freed.` };
+  }
+  return { title: 'Clear build cache?', summary: `${preview.totalSize || '0B'} of build cache is reclaimable.` };
+}
+
+async function prune(kind) {
+  let preview;
+  try {
+    preview = await apiGet(`/api/prune/preview?kind=${encodeURIComponent(kind)}`);
+  } catch (err) {
+    reportError(PRUNE_LABELS[kind], err);
+    return;
+  }
+  const options = pruneDialogOptions(kind, preview);
+  const done = await dangerDialog({
+    ...options,
+    impact: IMPACT[kind],
+    phrase: preview.phrase,
+    confirmLabel: PRUNE_BUTTONS[kind],
+    submit: async (confirm, selected) => {
+      const result = await apiPost('/api/prune', { kind, confirm, ids: selected.map((item) => item.id) });
+      const last = (result.output || '').trim().split('\n').pop();
+      toast(last || 'Done');
+    },
+  });
+  if (done) {
+    await refreshResources(true);
+    tick(true);
+  }
 }
 
 async function restartEngine() {
-  const ok = await confirmDialog({ title: 'Restart Docker engine?', text: 'All running containers will be interrupted. A system password dialog will appear.', confirmLabel: 'Restart engine' });
-  if (!ok) return;
-  runJobRequest(() => apiPost('/api/engine/restart'));
+  await dangerDialog({
+    title: 'Restart Docker engine?',
+    impact: IMPACT.engine,
+    summary: 'A system password dialog will appear.',
+    phrase: ENGINE_PHRASE,
+    confirmLabel: 'Restart engine',
+    submit: async (confirm) => {
+      const job = await apiPost('/api/engine/restart', { confirm });
+      openJob(job, () => tick(true));
+    },
+  });
 }
 
 // --- Events ---
@@ -173,8 +240,18 @@ const handlers = {
   'project-extra': (el) => projectAction(el.dataset.name, null, el.dataset.extra),
   container: (el) => containerAction(el.dataset.id, el.dataset.name, el.dataset.action),
   logs: (el) => openLogs(el.dataset.id, el.dataset.name),
-  prune: (el) => prune(el.dataset.kind, el.dataset.label),
+  prune: (el) => prune(el.dataset.kind),
   'engine-restart': restartEngine,
+  status(el) {
+    state.status = normalizeStatus(state.page, el.dataset.status);
+    syncFilterUrl();
+    renderPage();
+  },
+  'clear-filters': clearFilters,
+  async 'refresh-disk'() {
+    await refreshResources(true);
+    renderAll();
+  },
   menu(el) {
     const menu = el.parentElement.querySelector('.menu');
     const wasHidden = menu.hidden;
@@ -196,10 +273,65 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') closeDrawer();
 });
 
-document.getElementById('search').addEventListener('input', (event) => {
-  state.search = event.target.value.trim().toLowerCase();
+// --- Search and filters ---
+
+const searchEl = document.getElementById('search');
+const searchClearEl = document.getElementById('search-clear');
+
+function syncFilterUrl() {
+  const query = writeFilterParams(state.search.trim(), state.status);
+  history.replaceState(null, '', `${location.pathname}${query}${location.hash}`);
+}
+
+function applyFilters() {
+  searchClearEl.hidden = !searchEl.value;
+  syncFilterUrl();
   renderPage();
+}
+
+function setSearch(value) {
+  searchEl.value = value;
+  state.search = value;
+  applyFilters();
+}
+
+function clearFilters() {
+  state.status = 'all';
+  setSearch('');
+}
+
+searchEl.addEventListener('input', () => {
+  state.search = searchEl.value;
+  applyFilters();
 });
+
+searchEl.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && searchEl.value) {
+    event.preventDefault();
+    setSearch('');
+  }
+});
+
+searchClearEl.innerHTML = icon('close');
+searchClearEl.addEventListener('click', () => {
+  setSearch('');
+  searchEl.focus();
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+  const target = event.target;
+  if (target.closest?.('input, textarea, select, [contenteditable], dialog')) return;
+  event.preventDefault();
+  searchEl.focus();
+  searchEl.select();
+});
+
+const initial = readFilterParams(location.search);
+state.search = initial.q;
+state.status = initial.status;
+searchEl.value = initial.q;
+searchClearEl.hidden = !initial.q;
 
 document.getElementById('theme-toggle').addEventListener('click', () => {
   const dark = document.documentElement.classList.toggle('dark');
@@ -210,11 +342,24 @@ document.getElementById('theme-toggle').addEventListener('click', () => {
 function applyRoute() {
   const page = location.hash.replace('#', '');
   state.page = PAGES[page] ? page : 'projects';
-  if (state.page === 'resources') refreshResources(true).then(renderAll);
+  if (state.page === 'resources') refreshResources().then(renderAll);
   renderAll();
 }
 
+const DIALOG_OPENERS = {
+  'prune-containers': () => prune('containers'),
+  'prune-images': () => prune('images'),
+  'prune-builder': () => prune('builder'),
+  'engine-restart': restartEngine,
+};
+
 window.addEventListener('hashchange', applyRoute);
+DIALOG_OPENERS[new URLSearchParams(location.search).get('confirm')]?.();
 applyRoute();
-tick();
-setInterval(tick, POLL_MS);
+tick(true);
+setInterval(() => {
+  if (document.visibilityState !== 'hidden') tick();
+}, POLL_MS);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') tick(true);
+});
