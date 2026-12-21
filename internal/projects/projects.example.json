@@ -1,6 +1,7 @@
 [
   {
     "name": "my-app",
+    "color": "blue",
     "dir": "/home/you/projects/my-app",
     "actions": {
       "up": [

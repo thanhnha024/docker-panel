@@ -79,3 +79,21 @@ func TestParseRegistryValidation(t *testing.T) {
 		t.Errorf("embedded example must be valid: %v", err)
 	}
 }
+
+func TestRegistryColorValidation(t *testing.T) {
+	data := []byte(`[
+		{"name":"a","color":"teal","dir":"/x","actions":{"up":["u"],"stop":["s"],"restart":["r"],"down":["d"]}},
+		{"name":"b","color":"chartreuse","dir":"/x","actions":{"up":["u"],"stop":["s"],"restart":["r"],"down":["d"]}}
+	]`)
+	list, err := Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list[0].Color != "teal" || list[1].Color != "" {
+		t.Errorf("colors: %q %q", list[0].Color, list[1].Color)
+	}
+	groups := Build(nil, list)
+	if groups[0].AppColor != "teal" || groups[1].AppColor != "" {
+		t.Errorf("group colors: %q %q", groups[0].AppColor, groups[1].AppColor)
+	}
+}

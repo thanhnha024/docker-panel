@@ -5,9 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="panel-token" content="__PANEL_TOKEN__">
 <title>Docker Panel</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <script>
 (function () {
   var stored = localStorage.getItem('theme');
+  var forced = new URLSearchParams(location.search).get('theme');
+  if (forced) stored = forced;
   var dark = stored ? stored === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
   document.documentElement.classList.toggle('dark', dark);
 })();
@@ -17,7 +20,7 @@
 <body>
 <div class="shell">
   <aside class="sidebar">
-    <div class="brand"><span class="brand-mark"></span>Docker Panel</div>
+    <div class="brand"><img class="brand-mark" src="/favicon.svg" alt="" width="24" height="24">Docker Panel</div>
     <nav class="nav" id="nav">
       <a href="#projects" data-page="projects"><span data-icon="layers"></span>Projects</a>
       <a href="#resources" data-page="resources"><span data-icon="cpu"></span>Resources</a>

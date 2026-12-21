@@ -25,6 +25,7 @@ const state = {
   engine: null,
   search: '',
   status: 'all',
+  view: (new URLSearchParams(location.search).get('view') || localStorage.getItem('view')) === 'grid' ? 'grid' : 'list',
   overrides: new Map(),
   lastError: '',
 };
@@ -248,6 +249,17 @@ const handlers = {
     renderPage();
   },
   'clear-filters': clearFilters,
+  view(el) {
+    state.view = el.dataset.view === 'grid' ? 'grid' : 'list';
+    localStorage.setItem('view', state.view);
+    renderPage();
+  },
+  details(el) {
+    state.view = 'list';
+    localStorage.setItem('view', 'list');
+    state.status = 'all';
+    setSearch(el.dataset.name);
+  },
   async 'refresh-disk'() {
     await refreshResources(true);
     renderAll();
